@@ -1,0 +1,246 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Profile map inside AnalysisRecord
+    function isValidProfileMap(p) {
+      return p is map
+        && p.keys().hasAll(['columns', 'issues', 'strongCorrelations', 'previewRows', 'sampleRowsForAi'])
+        && p.keys().hasOnly(['columns', 'issues', 'strongCorrelations', 'previewRows', 'sampleRowsForAi'])
+        && p.columns is list
+        && p.columns.size() >= 1
+        && p.columns.size() <= 80
+        && p.columns[0] is map
+        && p.issues is list
+        && p.issues.size() <= 60
+        && (p.issues.size() == 0 || p.issues[0] is map)
+        && p.strongCorrelations is list
+        && p.strongCorrelations.size() <= 40
+        && (p.strongCorrelations.size() == 0 || p.strongCorrelations[0] is map)
+        && p.previewRows is list
+        && p.previewRows.size() <= 5
+        && (p.previewRows.size() == 0 || p.previewRows[0] is map)
+        && p.sampleRowsForAi is list
+        && p.sampleRowsForAi.size() <= 8
+        && (p.sampleRowsForAi.size() == 0 || p.sampleRowsForAi[0] is map);
+    }
+
+    // Validation Blueprint: Recommendations map inside AnalysisRecord
+    function isValidRecommendationsMap(hasRec, rec) {
+      return rec is map && (
+        (!hasRec && rec.keys().size() == 0)
+        || (
+          hasRec
+          && rec.keys().hasAll([
+            'dataset_summary',
+            'preprocessing_steps',
+            'analytical_objectives',
+            'statistical_techniques',
+            'business_applications',
+            'expected_outcomes',
+            'limitations'
+          ])
+          && rec.keys().hasOnly([
+            'dataset_summary',
+            'preprocessing_steps',
+            'analytical_objectives',
+            'statistical_techniques',
+            'business_applications',
+            'expected_outcomes',
+            'limitations'
+          ])
+          && rec.dataset_summary is string
+          && rec.dataset_summary.size() >= 1
+          && rec.dataset_summary.size() <= 8000
+          && rec.preprocessing_steps is list
+          && rec.preprocessing_steps.size() <= 30
+          && (rec.preprocessing_steps.size() == 0 || rec.preprocessing_steps[0] is string)
+          && rec.analytical_objectives is list
+          && rec.analytical_objectives.size() <= 20
+          && (rec.analytical_objectives.size() == 0 || rec.analytical_objectives[0] is map)
+          && rec.statistical_techniques is list
+          && rec.statistical_techniques.size() <= 25
+          && (rec.statistical_techniques.size() == 0 || rec.statistical_techniques[0] is map)
+          && rec.business_applications is list
+          && rec.business_applications.size() <= 20
+          && (rec.business_applications.size() == 0 || rec.business_applications[0] is string)
+          && rec.expected_outcomes is list
+          && rec.expected_outcomes.size() <= 20
+          && (rec.expected_outcomes.size() == 0 || rec.expected_outcomes[0] is string)
+          && rec.limitations is list
+          && rec.limitations.size() <= 20
+          && (rec.limitations.size() == 0 || rec.limitations[0] is string)
+        )
+      );
+    }
+
+    // Validation Blueprint: AnalysisRecord
+    function isValidAnalysisRecord(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'fileName',
+          'sheetName',
+          'businessContext',
+          'rowCount',
+          'columnCount',
+          'totalMissingCells',
+          'totalMissingPct',
+          'duplicateRowCount',
+          'profile',
+          'hasRecommendations',
+          'recommendations',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'fileName',
+          'sheetName',
+          'businessContext',
+          'rowCount',
+          'columnCount',
+          'totalMissingCells',
+          'totalMissingPct',
+          'duplicateRowCount',
+          'profile',
+          'hasRecommendations',
+          'recommendations',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.fileName is string
+        && data.fileName.size() >= 1
+        && data.fileName.size() <= 200
+        && data.sheetName is string
+        && data.sheetName.size() <= 120
+        && data.businessContext is string
+        && data.businessContext.size() <= 1000
+        && data.rowCount is int
+        && data.rowCount >= 0
+        && data.columnCount is int
+        && data.columnCount >= 1
+        && data.columnCount <= 10000
+        && data.totalMissingCells is int
+        && data.totalMissingCells >= 0
+        && data.totalMissingPct is number
+        && data.totalMissingPct >= 0
+        && data.totalMissingPct <= 100
+        && data.duplicateRowCount is int
+        && data.duplicateRowCount >= 0
+        && isValidProfileMap(data.profile)
+        && data.hasRecommendations is bool
+        && isValidRecommendationsMap(data.hasRecommendations, data.recommendations)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection: /users/{userId} (strict PII isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Collection: /analyses/{analysisId}
+    match /analyses/{analysisId} {
+      allow get: if isValidId(analysisId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(analysisId)
+        && isVerifiedUser()
+        && isValidAnalysisRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(analysisId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid
+        && isValidAnalysisRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Rename analysis title
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt'])
+          // Action 2: Attach or regenerate AI recommendations & business context
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'businessContext',
+            'hasRecommendations',
+            'recommendations',
+            'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(analysisId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}
