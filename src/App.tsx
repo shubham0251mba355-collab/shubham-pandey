@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { LogOut } from 'lucide-react';
-import { AuthScreen } from './components/AuthScreen';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { LogIn, LogOut } from 'lucide-react';
 import { DatasetProfileView } from './components/DatasetProfileView';
 import { DatasetUploader } from './components/DatasetUploader';
 import { RecommendationsView } from './components/RecommendationsView';
@@ -15,7 +14,7 @@ import {
   upsertUserProfile,
   type SavedAnalysis,
 } from './lib/analyses';
-import { auth } from './lib/firebase';
+import { auth, googleProvider } from './lib/firebase';
 import {
   extractExcelSheet,
   parseDatasetFile,
@@ -38,6 +37,8 @@ function extractFriendlyFirebaseError(err: unknown): string {
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [parsedData, setParsedData] = useState<ParsedTabularData | null>(null);
   const [fileSizeBytes, setFileSizeBytes] = useState<number | null>(null);
@@ -68,7 +69,7 @@ export default function App() {
     return () => media.removeEventListener('change', handler);
   }, []);
 
-  // Auth readiness gate and initial Firestore profile/history load
+  // Auth listener (non-blocking: guest upload works without login)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
@@ -81,6 +82,7 @@ export default function App() {
         return;
       }
 
+      setAuthError(null);
       setSavedLoading(true);
       setSavedError(null);
 
@@ -100,17 +102,37 @@ export default function App() {
     return unsubscribe;
   }, []);
 
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    setSigningIn(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError('Sign-in was cancelled. You can continue using the app or try again.');
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError(
+          'Sign-in popup was blocked by your browser. Please allow popups for this site and try again.',
+        );
+      } else {
+        setAuthError(
+          err instanceof Error ? err.message : 'Unable to sign in with Google right now.',
+        );
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   const handleLogout = async () => {
     await signOut(auth);
-    setParsedData(null);
-    setFileSizeBytes(null);
-    setProfile(null);
-    setParseError(null);
-    setRecommendations(null);
-    setAiError(null);
-    setBusinessContext('');
     setActiveAnalysisId(null);
     setSavedAnalyses([]);
+    setSavedError(null);
   };
 
   const handleFileSelected = async (file: File) => {
@@ -283,7 +305,7 @@ export default function App() {
 
       setRecommendations(payload);
 
-      if (activeAnalysisId) {
+      if (user && activeAnalysisId) {
         try {
           await updateSavedAnalysisRecommendations({
             analysisId: activeAnalysisId,
@@ -318,19 +340,7 @@ export default function App() {
     }
   };
 
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex items-center justify-center p-6">
-        <p className="text-sm text-slate-500 dark:text-slate-400">Loading workspace...</p>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <AuthScreen />;
-  }
-
-  const displayName = user.displayName || user.email || 'Analyst';
+  const displayName = user ? user.displayName || user.email || 'Analyst' : null;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex flex-col">
@@ -353,12 +363,6 @@ export default function App() {
             >
               Upload
             </a>
-            <a
-              href="#saved"
-              className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
-            >
-              Saved
-            </a>
             {profile && (
               <>
                 <a
@@ -374,6 +378,12 @@ export default function App() {
                   Issues
                 </a>
                 <a
+                  href="#preview"
+                  className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
+                >
+                  Preview
+                </a>
+                <a
                   href="#recommendations"
                   className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
                 >
@@ -381,21 +391,47 @@ export default function App() {
                 </a>
               </>
             )}
+            <a
+              href="#saved"
+              className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
+            >
+              Saved
+            </a>
           </nav>
 
           <div className="flex items-center gap-4 shrink-0">
-            <span className="hidden sm:inline text-sm text-slate-600 dark:text-slate-300 truncate max-w-[200px]">
-              Signed in as{' '}
-              <span className="font-medium text-slate-900 dark:text-slate-100">{displayName}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Log out</span>
-            </button>
+            {!authReady ? (
+              <span className="text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                Checking session...
+              </span>
+            ) : user ? (
+              <>
+                <span className="hidden sm:inline text-sm text-slate-600 dark:text-slate-300 truncate max-w-[200px]">
+                  Signed in as{' '}
+                  <span className="font-medium text-slate-900 dark:text-slate-100">
+                    {displayName}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Log out</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => void handleGoogleSignIn()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>{signingIn ? 'Signing in...' : 'Sign in'}</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -411,19 +447,6 @@ export default function App() {
           onClearDataset={handleClearDataset}
           error={parseError}
           parsing={parsing}
-        />
-
-        <SavedAnalysesPanel
-          analyses={savedAnalyses}
-          loading={savedLoading}
-          error={savedError}
-          activeAnalysisId={activeAnalysisId}
-          hasActiveProfile={Boolean(profile)}
-          saving={savingCloud}
-          onSaveCurrent={() => void handleSaveCurrentAnalysis()}
-          onSelectAnalysis={handleSelectSavedAnalysis}
-          onRenameAnalysis={handleRenameSavedAnalysis}
-          onDeleteAnalysis={handleDeleteSavedAnalysis}
         />
 
         {profile ? (
@@ -445,13 +468,31 @@ export default function App() {
                 Ready for any tabular dataset
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Upload a spreadsheet above or reopen a saved analysis from your cloud history to
-                inspect column distributions, detect missingness, class imbalance, label
-                inconsistencies, skewness, outliers, and generate ranked algorithm recommendations.
+                Upload a spreadsheet above without needing an account to inspect column
+                distributions, detect missingness, class imbalance, label inconsistencies, skewness,
+                outliers, and generate ranked algorithm recommendations. Sign in anytime to save
+                analyses to your cloud history.
               </p>
             </div>
           </section>
         )}
+
+        <SavedAnalysesPanel
+          isAuthenticated={Boolean(user)}
+          signingIn={signingIn}
+          authError={authError}
+          onSignIn={() => void handleGoogleSignIn()}
+          analyses={savedAnalyses}
+          loading={savedLoading}
+          error={savedError}
+          activeAnalysisId={activeAnalysisId}
+          hasActiveProfile={Boolean(profile)}
+          saving={savingCloud}
+          onSaveCurrent={() => void handleSaveCurrentAnalysis()}
+          onSelectAnalysis={handleSelectSavedAnalysis}
+          onRenameAnalysis={handleRenameSavedAnalysis}
+          onDeleteAnalysis={handleDeleteSavedAnalysis}
+        />
       </main>
     </div>
   );

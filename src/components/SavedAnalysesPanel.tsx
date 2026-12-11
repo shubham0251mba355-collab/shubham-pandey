@@ -5,12 +5,17 @@ import {
   Check,
   Edit3,
   FolderOpen,
+  LogIn,
   Trash2,
   X,
 } from 'lucide-react';
 import type { SavedAnalysis } from '../lib/analyses';
 
 interface SavedAnalysesPanelProps {
+  isAuthenticated: boolean;
+  signingIn: boolean;
+  authError: string | null;
+  onSignIn: () => void;
   analyses: SavedAnalysis[];
   loading: boolean;
   error: string | null;
@@ -33,6 +38,10 @@ function formatDate(ms: number): string {
 }
 
 export function SavedAnalysesPanel({
+  isAuthenticated,
+  signingIn,
+  authError,
+  onSignIn,
   analyses,
   loading,
   error,
@@ -76,6 +85,46 @@ export function SavedAnalysesPanel({
       setBusyId(null);
     }
   };
+
+  if (!isAuthenticated) {
+    return (
+      <section
+        id="saved"
+        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+              Cloud History (Optional)
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              You can upload, profile, and generate AI recommendations without signing in. Sign in
+              with Google anytime to save analyses across sessions.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={signingIn}
+            onClick={onSignIn}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <LogIn className="h-4 w-4" />
+            <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
+          </button>
+        </div>
+
+        {authError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-3 text-sm text-red-700 dark:text-red-300"
+          >
+            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+            <span>{authError}</span>
+          </div>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section
