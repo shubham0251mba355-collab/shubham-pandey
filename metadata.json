@@ -1,0 +1,8 @@
+{
+  "name": "AI-Powered Data Analytics Advisor",
+  "description": "Automated browser-side dataset profiling and Gemini-powered analytics strategy advisor for CSV, TSV, and Excel datasets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
